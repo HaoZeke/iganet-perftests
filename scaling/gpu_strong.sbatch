@@ -16,24 +16,22 @@ set -euo pipefail
 # SITE VARIABLES: module names and paths differ per site, edit this block only
 # ---------------------------------------------------------------------------
 MODULES=(
-  "2024"
-  "foss/2024a"
-  "CUDA/12.6.0"
+  "2026"
+  "PyTorch/2.10.0-foss-2026.1-CUDA-13.3.0"   # brings GCC 15.2.0, OpenMPI, CUDA
 )
-# LibTorch with CUDA: either an unpacked archive
-#   libtorch-cxx11-abi-shared-with-deps-2.5.1+cu124.zip
-# (bundles the CUDA runtime; the node needs a driver for CUDA >= 12.4) or the
-# site's PyTorch module used through its torch directory. In the second case
-# set TORCH_MODULES and TORCH_DIR=$EBROOTPYTORCH/lib/python3.X/site-packages/torch
+# LibTorch is the torch directory of the PyTorch module: no archive needed.
+# Check on a node before building: include/ present, cxx11 ABI, CUDA-aware
+# OpenMPI (ompi_info --parsable --all | grep mpi_built_with_cuda_support).
 TORCH_MODULES=()
-LIBTORCH_DIR="${HOME}/libtorch-cu124"
+TORCH_GLOB="lib/python3.*/site-packages/torch"   # under $EBROOTPYTORCH
 BIN="${HOME}/iganet-perftests/build-gpu/perftest_iganet_mpi_scaling"
 ANALYZE="${HOME}/iganet-perftests/scaling/analyze.py"
 # ---------------------------------------------------------------------------
 
 module purge
 for m in "${MODULES[@]}" "${TORCH_MODULES[@]}"; do module load "$m"; done
-export LD_LIBRARY_PATH="${LIBTORCH_DIR}/lib:${LD_LIBRARY_PATH:-}"
+TORCH_DIR=$(echo "${EBROOTPYTORCH}"/${TORCH_GLOB})   # also CMAKE_PREFIX_PATH for the build
+export LD_LIBRARY_PATH="${TORCH_DIR}/lib:${LD_LIBRARY_PATH:-}"
 
 export IGANET_DEVICE=CUDA
 export IGANET_DEVICE_COUNT=4
