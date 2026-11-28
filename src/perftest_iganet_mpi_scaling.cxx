@@ -159,9 +159,9 @@ TEST(IgANetMPIScaling, train) {
       const int64_t hi = std::min(last, begin + length) - begin;
       pieces.push_back(chunk.narrow(1, lo, hi - lo));
     }
-    auto local = torch::cat(pieces, 1);
-    net.points({local[0].contiguous(), local[1].contiguous(),
-                local[2].contiguous()});
+    auto block = torch::cat(pieces, 1);
+    net.points({block[0].contiguous(), block[1].contiguous(),
+                block[2].contiguous()});
 
     // One untimed step initializes buffers and caches
     net.options().max_epoch(1);
