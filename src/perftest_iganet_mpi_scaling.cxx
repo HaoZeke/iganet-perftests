@@ -37,8 +37,10 @@
 
 #include <iganet/iganet.h>
 
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <perftest_config.hpp>
@@ -136,13 +138,29 @@ TEST(IgANetMPIScaling, train) {
         .mpi_pack_gradients(pack)
         .mpi_check_interval(0);
 
-    // All processes draw the same global point set and keep their block
-    torch::Tensor topt_holder;
+    // The global point set is drawn in chunks of chunk_points columns, chunk
+    // c with seed 4711 + c, so it does not depend on the number of
+    // processes. Each process draws only the chunks that overlap its block
+    // of iganet::mpi::share(global_points) points, so its memory does not
+    // grow with the number of processes in weak scaling.
     torch::TensorOptions topt = iganet::Options<real_t>{};
-    torch::manual_seed(4711);
-    auto global = torch::rand({3, global_points}, topt);
-    std::array<torch::Tensor, 3> xi{global[0], global[1], global[2]};
-    net.points(iganet::mpi::share(xi));
+    constexpr int64_t chunk_points = 4096;
+    const int64_t local_points = iganet::mpi::share(global_points);
+    const int64_t first = iganet::mpi::rank() * local_points;
+    const int64_t last = first + local_points;
+    std::vector<torch::Tensor> pieces;
+    for (int64_t c = first / chunk_points; c * chunk_points < last; ++c) {
+      const int64_t begin = c * chunk_points;
+      const int64_t length = std::min(chunk_points, global_points - begin);
+      torch::manual_seed(4711 + c);
+      auto chunk = torch::rand({3, length}, topt);
+      const int64_t lo = std::max(first, begin) - begin;
+      const int64_t hi = std::min(last, begin + length) - begin;
+      pieces.push_back(chunk.narrow(1, lo, hi - lo));
+    }
+    auto local = torch::cat(pieces, 1);
+    net.points({local[0].contiguous(), local[1].contiguous(),
+                local[2].contiguous()});
 
     // One untimed step initializes buffers and caches
     net.options().max_epoch(1);
