@@ -43,6 +43,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <torch/cuda.h>
 #include <perftest_config.hpp>
 
 namespace {
@@ -167,10 +168,16 @@ TEST(IgANetMPIScaling, train) {
     net.train();
     net.resetStatistics();
 
+    // Device work is asynchronous: wait for it before each clock reading
+    const bool cuda = topt.device().is_cuda();
+    if (cuda)
+      torch::cuda::synchronize();
     MPI_Barrier(MPI_COMM_WORLD);
     auto t0 = std::chrono::steady_clock::now();
     net.options().max_epoch(steps);
     net.train();
+    if (cuda)
+      torch::cuda::synchronize();
     MPI_Barrier(MPI_COMM_WORLD);
     const double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
